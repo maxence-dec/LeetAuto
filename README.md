@@ -7,6 +7,9 @@ Usage:
 
 Saves the first and latest accepted submission for each problem and every language used.
 
-`config.json` (see `config_template.json`): cookies copied from a logged-in browser
-(`LEETCODE_SESSION`, `csrftoken`, `cf_clearance`) and `latest_id`, the newest submission
-already archived. Set `latest_id` to `0` to rebuild the whole archive.
+Cookies are read from the default Firefox profile: log in to leetcode.com in Firefox and
+leave it open. Values in `config.json` under `cookies` are used as a fallback for anything
+Firefox does not provide.
+
+`config.json` (see `config_template.json`) also holds `latest_id`, the newest submission
+already archived. Set it to `0` to rebuild the whole archive.

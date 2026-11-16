@@ -7,12 +7,14 @@ from pathlib import Path
 
 import requests
 
+import firefox_cookies
 import langue_map
 from error_handling import ConfigError, FetchError, report
 
 CONFIG_PATH = "config.json"
 OUT_DIR = "out"
 
+COOKIE_DOMAIN = "leetcode.com"
 SUBMISSIONS_URL = "https://leetcode.com/api/submissions/"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0"
 PAGE_SIZE = 10
@@ -29,8 +31,6 @@ def load_config(path):
     except json.JSONDecodeError as e:
         raise ConfigError(f"config file is not valid JSON: {e}")
 
-    if not config.get("cookies", {}).get("LEETCODE_SESSION", "").strip():
-        raise ConfigError("config.cookies.LEETCODE_SESSION is missing or empty")
     if not isinstance(config.get("latest_id"), int) or config["latest_id"] < 0:
         raise ConfigError("config.latest_id must be present and a non-negative integer")
 
@@ -40,6 +40,16 @@ def load_config(path):
 def save_config(path, config):
     with open(path, "w") as f:
         json.dump(config, f, indent=2)
+
+
+def load_cookies(config):
+    cookies = config.get("cookies", {}) | firefox_cookies.read(COOKIE_DOMAIN)
+    if not cookies.get("LEETCODE_SESSION"):
+        raise ConfigError(
+            "no LEETCODE_SESSION cookie — log in to leetcode.com in Firefox, "
+            "or fill config.cookies"
+        )
+    return cookies
 
 
 def fetch_page(cookies, offset):
@@ -111,7 +121,7 @@ def store_page(archive, page, stop_id):
 
 def run(config_path, out_dir):
     config = load_config(config_path)
-    cookies = config["cookies"]
+    cookies = load_cookies(config)
     stop_id = config["latest_id"]
     archive = Archive(out_dir, trust_existing=stop_id > 0)
 
