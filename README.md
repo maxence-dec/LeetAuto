@@ -2,39 +2,56 @@
 
 ## refresh.py - incrementally archive accepted LeetCode submissions to disk
 
-Usage:
-    python refresh.py
-
 Saves the first and latest accepted submission for each problem and every language used.
 
-Cookies are read from the default Firefox profile: log in to leetcode.com in Firefox and
-leave it open. Values in `config.json` under `cookies` are used as a fallback for anything
-Firefox does not provide.
+### Usage
 
-`config.json` (see `config_template.json`) also holds `latest_id`, the newest submission
-already archived. Set it to `0` to rebuild the whole archive.
+1. In Firefox, on any leetcode.com page while logged in, run `export_submissions.js`
+   (paste it in the devtools console, or use the bookmarklet below). Enter `latest_id`
+   from `config.json` when asked. It pages through your submissions (8 s between
+   requests) and saves `leetcode_submissions.json` to Downloads.
+2. Run:
+
+       python refresh.py                  # newest ~/Downloads/leetcode_submissions*.json
+       python refresh.py path/to/export.json
+       python refresh.py --http           # fallback: fetch directly, see below
+
+The export runs inside the browser, so Cloudflare treats it as normal browsing. `--http`
+fetches from Python with Firefox's cookies (read from the default profile, with
+`config.json`'s `cookies` as a fallback). Cloudflare often challenges these requests, so
+use it only when the browser export is not an option.
+
+**Bookmarklet:** create a bookmark and paste `javascript:` followed by the content of
+`export_submissions.js` as its URL. Firefox joins the lines, which the script supports.
+The first paste in the devtools console needs typing `allow pasting`.
+
+`config.json` (see `config_template.json`) holds `latest_id`, the newest submission
+already archived. Set it to `0` to rebuild the whole archive. An export only matches the
+`latest_id` it was made with; `refresh.py` refuses a mismatched or stale export instead
+of writing wrong `.first`/`.latest` files.
 
 ## How a run works
 
 ```mermaid
 flowchart TD
-    main([__main__]) --1--> run
-
-    subgraph firefox_cookies.py
-        read["read(domain)"] --4.1--> stored["stored_cookies\ncookies.sqlite + wal"]
-        read --4.2--> session["session_cookies\nrecovery.jsonlz4 (lz4)"]
-    end
+    browser(["export_submissions.js\nin a leetcode.com tab"]) -- "0: leetcode_submissions.json\nin ~/Downloads" --> find_export
+    main([__main__]) --1--> find_export["parse_args\nfind_latest_export"] --2--> run
 
     subgraph refresh.py
-        run --2--> load_config --3--> load_cookies
-        load_cookies --5--> fetch_page
-        fetch_page -- "6" --> loop["page + newest_id -> store_page"] --loop6&7--> has_next{"has_next\nand stop_id \nnot reached?"}
-        store_page["store_page\n(skip non-Accepted,\nstop at latest_id)"] --> store["Archive.store\n(see below)"]
-        has_next -- no --> save_config["save_config\nlatest_id = newest_id"]
-        has_next -- yes --> sleep["sleep 8 s\noffset += 10"] --> fetch_page
-        loop -.7.- store_page
+        run --3--> load_config
+        load_config -- "4a: export (default)" --> load_export["load_export\n(export latest_id must match)"]
+        load_config -- "4b: --http" --> load_cookies --5b--> http_batches["http_batches\nfetch_page, sleep 8 s, repeat"]
+        load_export --6--> batch["each batch:\nnew_submissions (stop at latest_id)\nstore_accepted"]
+        http_batches --6--> batch
+        batch --6.1--> store["Archive.store\n(see below)"]
+        batch --7--> save_config["save_config\nlatest_id = newest_id"]
     end
-    load_cookies -- "4: config.cookies | firefox" --> read
+
+    subgraph firefox_cookies.py
+        read["read(domain)"] --> stored["stored_cookies\ncookies.sqlite + wal"]
+        read --> session["session_cookies\nrecovery.jsonlz4 (lz4)"]
+    end
+    load_cookies -- "5a: config.cookies | firefox" --> read
 
     subgraph langue_map.py
         extension
@@ -44,14 +61,16 @@ flowchart TD
     subgraph error_handling.py
         report["report(error)\nmessage + response dump\n+ traceback → exit code"]
     end
+    find_export -. ExportError .-> report
+    load_export -. ExportError .-> report
     load_config -. ConfigError .-> report
     load_cookies -. ConfigError .-> report
-    fetch_page -. "FetchError\n(403 Cloudflare / rate limit,\nnon-JSON, network)" .-> report
+    http_batches -. "FetchError\n(403 Cloudflare / rate limit,\nnon-JSON, network)" .-> report
     main -. "any exception" .-> report
     save_config --> done([exit 0])
 ```
 
-`latest_id` is written only after every page succeeded, so a failed run can be
+`latest_id` is written only after every batch was stored, so a failed run can be
 re-launched as is.
 
 ## How `.first` / `.latest` are chosen

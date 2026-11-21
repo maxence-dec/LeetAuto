@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+import argparse
+import itertools
 import json
 import sys
 import time
@@ -9,10 +11,12 @@ import requests
 
 import firefox_cookies
 import langue_map
-from error_handling import ConfigError, FetchError, report
+from error_handling import ConfigError, ExportError, FetchError, report
 
 CONFIG_PATH = "config.json"
 OUT_DIR = "out"
+EXPORT_DIR = Path.home() / "Downloads"
+EXPORT_GLOB = "leetcode_submissions*.json"
 
 COOKIE_DOMAIN = "leetcode.com"
 SUBMISSIONS_URL = "https://leetcode.com/api/submissions/"
@@ -110,42 +114,103 @@ class Archive:
         path.write_text(code)
 
 
-def store_page(archive, page, stop_id):
-    for submission in page["submissions_dump"]:
-        if submission["id"] == stop_id:
-            return False
+def http_batches(cookies):
+    offset = 0
+    while True:
+        page = fetch_page(cookies, offset)
+        yield page["submissions_dump"]
+        if not page["has_next"] or not page["submissions_dump"]:
+            return
+        offset += len(page["submissions_dump"])
+        time.sleep(REQUEST_DELAY_SECONDS)
+
+
+def find_latest_export():
+    exports = sorted(EXPORT_DIR.glob(EXPORT_GLOB), key=lambda path: path.stat().st_mtime)
+    if not exports:
+        raise ExportError(
+            f"no {EXPORT_GLOB} in {EXPORT_DIR} — run export_submissions.js in a "
+            "leetcode.com tab, pass the export path, or use --http"
+        )
+    return exports[-1]
+
+
+def load_export(path, stop_id):
+    try:
+        with open(path) as f:
+            export = json.load(f)
+        export_stop_id = export["stop_id"]
+        submissions = export["submissions"]
+    except FileNotFoundError:
+        raise ExportError(f"export file not found: {path}")
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise ExportError(f"{path} is not a valid export: {e!r}")
+
+    if export_stop_id != stop_id and stop_id not in {s["id"] for s in submissions}:
+        raise ExportError(
+            f"{path} was exported with latest_id={export_stop_id} but config.json has "
+            f"latest_id={stop_id} — re-export with {stop_id}"
+        )
+    return submissions
+
+
+def new_submissions(submissions, stop_id):
+    return list(itertools.takewhile(lambda s: s["id"] != stop_id, submissions))
+
+
+def store_accepted(archive, submissions):
+    for submission in submissions:
         if submission["status_display"] == "Accepted":
             archive.store(submission)
-    return bool(page["has_next"])
 
 
-def run(config_path, out_dir):
+def run(config_path, out_dir, export_path=None):
     config = load_config(config_path)
-    cookies = load_cookies(config)
     stop_id = config["latest_id"]
     archive = Archive(out_dir, trust_existing=stop_id > 0)
 
-    offset = 0
-    page = fetch_page(cookies, offset)
-    if not page["submissions_dump"]:
+    if export_path is None:
+        batches = http_batches(load_cookies(config))
+    else:
+        print(f"reading {export_path}")
+        batches = [load_export(export_path, stop_id)]
+
+    newest_id = None
+    for batch in batches:
+        if newest_id is None and batch:
+            newest_id = batch[0]["id"]
+        new = new_submissions(batch, stop_id)
+        store_accepted(archive, new)
+        print(f"stored {len(new)} new submissions")
+        if len(new) < len(batch):
+            break
+
+    if newest_id is None:
         print("no submissions")
         return
-    newest_id = page["submissions_dump"][0]["id"]
-
-    while store_page(archive, page, stop_id):
-        print(f"stored page at offset {offset}")
-        offset += PAGE_SIZE
-        time.sleep(REQUEST_DELAY_SECONDS)
-        page = fetch_page(cookies, offset)
-    print(f"stored page at offset {offset}")
-
     config["latest_id"] = newest_id
     save_config(config_path, config)
     print("done")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Archive accepted LeetCode submissions.")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "export", nargs="?", type=Path,
+        help=f"file saved by export_submissions.js (default: newest {EXPORT_DIR}/{EXPORT_GLOB})",
+    )
+    source.add_argument(
+        "--http", action="store_true",
+        help="fetch directly with Firefox's cookies (may be blocked by Cloudflare)",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = parse_args()
     try:
-        run(CONFIG_PATH, OUT_DIR)
+        export_path = None if args.http else args.export or find_latest_export()
+        run(CONFIG_PATH, OUT_DIR, export_path)
     except Exception as e:
         sys.exit(report(e))

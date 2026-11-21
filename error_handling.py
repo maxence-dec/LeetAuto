@@ -10,10 +10,15 @@ DUMP_HEADERS = (
 
 class RefreshError(RuntimeError):
     exit_code = 1
+    show_traceback = True
 
 
 class ConfigError(RefreshError):
-    pass
+    show_traceback = False
+
+
+class ExportError(RefreshError):
+    show_traceback = False
 
 
 class FetchError(RefreshError):
@@ -70,7 +75,7 @@ def report(error):
         print("--- response dump ---", file=sys.stderr)
         print(describe_response(error.response, error.sent_cookies), file=sys.stderr)
 
-    if not isinstance(error, ConfigError):
+    if getattr(error, "show_traceback", True):
         print("--- traceback ---", file=sys.stderr)
         print("".join(traceback.format_exception(error)), file=sys.stderr, end="")
 
