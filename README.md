@@ -4,6 +4,13 @@
 
 Saves the first and latest accepted submission for each problem and every language used.
 
+### Setup
+
+```bash
+uv venv && uv pip install -r requirements.txt
+# then: uv run refresh.py
+```
+
 ### Usage
 
 1. In Firefox, on any leetcode.com page while logged in, run `export_submissions.js`
