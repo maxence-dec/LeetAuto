@@ -7,23 +7,19 @@ Saves the first and latest accepted submission for each problem and every langua
 ### Usage
 
 1. In Firefox, on any leetcode.com page while logged in, run `export_submissions.js`
-   (paste it in the devtools console, or use the bookmarklet below). Enter `latest_id`
+   (paste it in the DevTools console). Enter `latest_id`
    from `config.json` when asked. It pages through your submissions (8 s between
    requests) and saves `leetcode_submissions.json` to Downloads.
 2. Run:
 
-       python refresh.py                  # newest ~/Downloads/leetcode_submissions*.json
-       python refresh.py path/to/export.json
-       python refresh.py --http           # fallback: fetch directly, see below
+```bash
+python refresh.py                  # newest ~/Downloads/leetcode_submissions*.json
+python refresh.py path/to/export.json
+python refresh.py --http           # fallback: fetch directly, see below
+```
 
-The export runs inside the browser, so Cloudflare treats it as normal browsing. `--http`
-fetches from Python with Firefox's cookies (read from the default profile, with
-`config.json`'s `cookies` as a fallback). Cloudflare often challenges these requests, so
-use it only when the browser export is not an option.
-
-**Bookmarklet:** create a bookmark and paste `javascript:` followed by the content of
-`export_submissions.js` as its URL. Firefox joins the lines, which the script supports.
-The first paste in the devtools console needs typing `allow pasting`.
+The export runs in your own logged-in browser session, which is the supported path
+; --http is a fallback.
 
 `config.json` (see `config_template.json`) holds `latest_id`, the newest submission
 already archived. Set it to `0` to rebuild the whole archive. An export only matches the
