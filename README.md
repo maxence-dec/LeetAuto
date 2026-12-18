@@ -18,8 +18,9 @@ python refresh.py path/to/export.json
 python refresh.py --http           # fallback: fetch directly, see below
 ```
 
-The export runs in your own logged-in browser session, which is the supported path
-; --http is a fallback.
+The export runs in your own logged-in browser session, which is the supported path.
+`--http` fetches directly from Python using your Firefox session cookies
+; use it only if the browser export is not an option.
 
 `config.json` (see `config_template.json`) holds `latest_id`, the newest submission
 already archived. Set it to `0` to rebuild the whole archive. An export only matches the
